@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Prime X</title>
-<meta name="claude:search" content="A game club manager mini app in Uzbek: open console play sessions, add drinks and snacks by searching, take payments and view reports. iPhone-style screens with a bottom tab bar.">
+<meta name="claude:search" content="A game club manager mini app in Uzbek: see which consoles are free, open play sessions, write drinks and snacks to computers, take payments and view reports. iPhone-style screens with a bottom tab bar.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <!--TG-->
 <style>
@@ -39,7 +39,12 @@ small,.sub{color:var(--sub);font-size:13px}.r{text-align:right;font-variant-nume
 .pill{background:var(--fill);color:var(--blue);border-radius:14px;padding:5px 11px;font-size:13px;font-weight:600;white-space:nowrap}
 .cards{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 18px}.cards div{background:var(--card);border-radius:14px;padding:12px}.cards b{display:block;font-size:19px}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--bar);backdrop-filter:blur(20px);border-top:.5px solid var(--line);padding:6px 0 calc(8px + env(safe-area-inset-bottom));z-index:2}
-nav button{flex:1;color:var(--sub);font-size:11px}nav button span{display:block;font-size:21px;filter:grayscale(1);opacity:.6}nav .on{color:var(--blue)}nav .on span{filter:none;opacity:1}
+nav button{flex:1;color:var(--sub);font-size:11px}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:8px 0 16px}.grid.big{grid-template-columns:repeat(3,1fr);gap:8px}
+#ofoot{position:sticky;bottom:0;background:var(--bg);padding:4px 0}
+.cell{background:var(--card);border-radius:11px;min-height:44px;font-weight:600;border:2px solid transparent;padding:4px}.cell small{display:block;font-size:11px}
+.cell.free{border-color:#30d15866}.cell.busy{background:#ff453a26;border-color:var(--red)}.cell.sel{background:var(--blue);color:#fff;border-color:var(--blue)}
+.body .cell:not(.busy):not(.sel){border-color:var(--line)}nav button span{display:block;font-size:21px;filter:grayscale(1);opacity:.6}nav .on{color:var(--blue)}nav .on span{filter:none;opacity:1}
 .shade{position:fixed;inset:0;background:#0007;z-index:5;display:flex;align-items:flex-end}
 .sheet{width:100%;max-height:92vh;overflow:auto;background:var(--bg);border-radius:18px 18px 0 0;animation:up .22s ease;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 @keyframes up{from{transform:translateY(60px);opacity:.4}}
@@ -67,7 +72,7 @@ const dur = m => { const h = Math.floor(m / 60), x = m % 60; return h && x ? h +
 const hm = ts => new Date((ts + 5 * 3600) * 1000).toISOString().slice(11, 16);
 const norm = t => String(t).toLowerCase().replace(/[ʻʼ’‘'` ]/g, "");
 
-let S = null, offset = 0, tab = "hall", busy = false;
+let S = null, offset = 0, tab = "map", busy = false;
 let sheet = null, period = "0", rep = null, form = {};
 const now = () => Math.floor(Date.now() / 1000) + offset;
 
@@ -135,7 +140,7 @@ function billRow(b) {
   }
   if (b.running && items) info += " • 🥤 " + items;
   const bar = b.running && b.minutes ? '<div class="track"><i style="width:' + Math.min(100, (now() - b.start_ts) / (b.minutes * 60) * 100) + '%"></i></div>' : "";
-  return '<button class="row" data-act="bill" data-id="' + b.id + '"><div class="tag">' + esc(b.console || "🥤") + '</div><div class="grow"><b>' +
+  return '<button class="row" data-act="bill" data-id="' + b.id + '"><div class="tag">' + esc(b.console || (b.pcs ? "PC" : "🥤")) + '</div><div class="grow"><b>' +
     esc(b.seat) + "</b><small>" + info + "</small>" + bar + '</div><div class="r">' + right + "</div></button>";
 }
 
@@ -146,6 +151,48 @@ function group(rows, empty) {
 function viewHall() {
   const run = S.bills.filter(b => b.running);
   return group(run.map(billRow), "Hozir hech kim o'ynamayapti.<br>Vaqt ochish uchun + ni bosing.");
+}
+
+const range = (a, z) => Array.from({ length: Math.max(0, z - a + 1) }, (_, i) => a + i);
+const pcList = b => b.pcs ? b.pcs.split(",").map(Number) : [];
+const pcBill = n => S.bills.find(b => pcList(b).includes(n) && b.debt > 0);
+const pcGroups = () => [["Standart", 1, S.pc.vip - 1], ["VIP", S.pc.vip, S.pc.count]];
+
+const seatNo = b => { const m = b.seat.trim().match(/^(?:ps\s*[345]\s+)?(\d+)(?:\s*-?\s*joy)?$/i); return m ? +m[1] : 0; };
+
+function viewMap() {
+  let h = "";
+  const single = Object.keys(S.prices).every(c => (S.seats[c] || 0) <= 1);
+  if (single) {
+    h += '<div class="label">PlayStation</div><div class="grid big">' + Object.keys(S.prices).filter(c => S.seats[c] || S.bills.some(b => b.running && b.console === c)).map(c => {
+      const run = S.bills.filter(b => b.running && b.console === c);
+      return run.length ? run.map(b => busyCell(b, c)).join("") : '<button class="cell free" data-act="freeseat" data-c="' + c + '" data-n="">' + c + '<small class="green">bo\'sh</small></button>';
+    }).join("") + "</div>";
+  }
+  if (!single) Object.keys(S.prices).forEach(c => {
+    const n = S.seats[c] || 0, run = S.bills.filter(b => b.running && b.console === c);
+    if (!n && !run.length) return;
+    const taken = new Set();
+    const cells = range(1, n).map(k => {
+      const b = run.find(x => seatNo(x) === k);
+      if (!b) return '<button class="cell free" data-act="freeseat" data-c="' + c + '" data-n="' + k + '">' + k + '<small class="green">bo\'sh</small></button>';
+      taken.add(b.id);
+      return busyCell(b);
+    }).concat(run.filter(b => !taken.has(b.id)).map(busyCell));
+    h += '<div class="label">' + c + (n ? " — " + Math.max(0, n - run.length) + " ta bo'sh" : "") + '</div><div class="grid big">' + cells.join("") + "</div>";
+  });
+  if (!h) h = '<div class="empty">PS xaritasi uchun ' + (S.me.owner ? "Sozlamada har bir PS sonini kiriting." : "egasi PS sonini kiritishi kerak.") + "</div>";
+  pcGroups().forEach(([title, a, z]) => {
+    h += '<div class="label">Kompyuter ' + title + " (" + a + "–" + z + ')</div><div class="grid">' + range(a, z).map(k =>
+      '<button class="cell' + (pcBill(k) ? " busy" : "") + '" data-act="pc" data-n="' + k + '">' + k + "</button>").join("") + "</div>";
+  });
+  return h + '<small>Qizil kompyuter — to\'lanmagan mahsulot bor.</small>';
+}
+
+function busyCell(b, title) {
+  const v = live(b);
+  const left = b.minutes == null ? "VIP " + dur(v.used) : v.late ? "tugadi" : dur(Math.ceil((b.start_ts + b.minutes * 60 - now()) / 60)) + " qoldi";
+  return '<button class="cell busy" data-act="bill" data-id="' + b.id + '">' + esc(title || b.seat) + "<small>" + left + "</small></button>";
 }
 
 function viewDebts() {
@@ -173,6 +220,9 @@ function viewReport() {
 function viewSettings() {
   let h = '<div class="label">Narxlar (1 soat)</div>' + group(Object.entries(S.prices).map(([c, p]) => '<div class="row"><div class="grow">' + c + "</div><div>" + som(p) + "</div></div>"));
   if (!S.me.owner) return h;
+  h += '<div class="label">PS soni (xarita uchun)</div>' + Object.keys(S.prices).map(c => '<div class="row" style="padding:2px 0;border:0"><div class="grow">' + c +
+    '</div><input class="field" style="width:100px" type="number" inputmode="numeric" id="seats' + c + '" value="' + (S.seats[c] || 0) + '"></div>').join("") +
+    '<button class="btn gray" data-act="saveseats">Sonini saqlash</button>';
   h += '<div class="label">Mahsulotlar</div><button class="btn gray" data-act="newprod">➕ Mahsulot qo\'shish</button>' +
     '<input class="field" id="psearch" placeholder="🔍 Nomi bo\'yicha qidirish" value="' + esc(form.ps || "") + '"><div id="plist">' + productList() + "</div>";
   h += '<div class="label">Adminlar</div>' + group(S.admins.map(a => '<div class="row"><div class="grow"><b>' + esc(a.name) + "</b><small>ID " + a.id +
@@ -188,13 +238,13 @@ function productList() {
 
 function render() {
   if (!S) return;
-  const titles = { hall: "O'yinlar", debts: "Qarzlar", report: "Hisobot", settings: "Sozlamalar" };
-  const views = { hall: viewHall, debts: viewDebts, report: viewReport, settings: viewSettings };
+  const titles = { map: "Joylar", hall: "O'yinlar", debts: "Qarzlar", report: "Hisobot", settings: "Sozlamalar" };
+  const views = { map: viewMap, hall: viewHall, debts: viewDebts, report: viewReport, settings: viewSettings };
   $("app").innerHTML = (LIVE ? "" : '<div class="demo">Sinov rejimi — namunaviy ma\'lumotlar, hech narsa saqlanmaydi</div>') +
     "<header><div><small>Prime X • " + esc(S.me.name) + "</small><h1>" + titles[tab] + "</h1></div>" +
-    (tab === "hall" || tab === "debts" ? '<button class="plus" data-act="new" aria-label="Yangi">+</button>' : "") + "</header><main>" + views[tab]() + "</main>";
+    (tab === "map" || tab === "hall" || tab === "debts" ? '<button class="plus" data-act="new" aria-label="Yangi">+</button>' : "") + "</header><main>" + views[tab]() + "</main>";
   const debtors = S.bills.filter(b => !b.running).length;
-  $("nav").innerHTML = [["hall", "🎮", "O'yinlar"], ["debts", "💸", "Qarzlar" + (debtors ? " (" + debtors + ")" : "")], ["report", "📊", "Hisobot"], ["settings", "⚙️", "Sozlama"]]
+  $("nav").innerHTML = [["map", "🗺️", "Joylar"], ["hall", "🎮", "O'yinlar"], ["debts", "💸", "Qarzlar" + (debtors ? " (" + debtors + ")" : "")], ["report", "📊", "Hisobot"], ["settings", "⚙️", "Sozlama"]]
     .map(([k, i, t]) => '<button class="' + (tab === k ? "on" : "") + '" data-act="tab" data-v="' + k + '"><span>' + i + "</span>" + t + "</button>").join("");
 }
 
@@ -219,11 +269,18 @@ const sheets = {
   new() {
     const chips = [["0", "⭐ VIP"], ["30", "30 daq"], ["60", "1 soat"], ["120", "2 soat"], ["180", "3 soat"], ["x", "Boshqa"]];
     return frame("Yangi vaqt", seg("console", Object.keys(S.prices)) +
-      '<input class="field" id="seat" maxlength="40" placeholder="Joy raqami yoki ism">' +
+      '<input class="field" id="seat" maxlength="40" placeholder="Joy raqami yoki ism" value="' + esc(form.seat || "") + '">' +
+      '<div id="free">' + freeSeats() + "</div>" +
       '<div class="chips">' + chips.map(c => '<button class="' + (form.time === c[0] ? "on" : "") + '" data-act="chip" data-v="' + c[0] + '">' + c[1] + "</button>").join("") + "</div>" +
       '<input class="field" id="mins" type="number" inputmode="numeric" placeholder="Necha daqiqa?"' + (form.time === "x" ? "" : " hidden") + ">" +
       '<div class="label">Kirgan vaqti (bo\'sh qolsa — hozir)</div><input class="field" id="start" type="time">' +
-      '<button class="btn" data-act="start">Vaqtni boshlash</button><button class="btn gray" data-act="tabonly">🥤 Faqat mahsulot (o\'yinsiz)</button>');
+      '<button class="btn" data-act="start">Vaqtni boshlash</button><button class="btn gray" data-act="order">🖥 Kompyuterga mahsulot yozish</button>');
+  },
+  order() {
+    return frame("Mahsulot yozish", pcGroups().map(([title, a, z]) => '<div class="label">' + title + '</div><div class="grid">' + range(a, z).map(k =>
+      '<button class="cell' + (form.pcs.includes(k) ? " sel" : pcBill(k) ? " busy" : "") + '" data-act="pickpc" data-n="' + k + '">' + k + "</button>").join("") + "</div>").join("") +
+      '<input class="field" id="oname" maxlength="30" placeholder="Ism (ixtiyoriy)" value="' + esc(form.name) + '">' +
+      '<input class="field" id="osearch" placeholder="🔍 Mahsulot nomi" autocomplete="off" value="' + esc(form.q) + '"><div id="olist">' + orderList() + '</div><div id="ofoot">' + orderFoot() + "</div>");
   },
   bill() {
     const b = sheet.bill, v = live(b);
@@ -300,6 +357,40 @@ function found() {
     '<div class="label">Ro\'yxatda yo\'q bo\'lsa</div><input class="field" id="cprice" type="number" inputmode="numeric" placeholder="1 donasining narxi"><button class="btn gray" data-act="custom">Qidiruvdagi nom bilan qo\'shish</button>';
 }
 
+function freeSeats() {
+  const n = S.seats[form.console] || 0;
+  if (n === 1) return S.bills.some(b => b.running && b.console === form.console) ? '<small class="red">' + form.console + ' hozir band</small>' : '<small class="green">' + form.console + " bo'sh. Ism yozmasangiz ham bo'ladi.</small>";
+  const free = range(1, n).filter(k => !S.bills.some(b => b.running && b.console === form.console && seatNo(b) === k));
+  return n ? '<div class="chips">' + (free.length ? free.map(k => '<button class="' + (form.seat === String(k) ? "on" : "") + '" data-act="useseat" data-n="' + k + '">' + k + "</button>").join("") : '<small>Bo\'sh joy yo\'q</small>') + "</div>" : "";
+}
+
+function orderList() {
+  const q = norm(form.q), chosen = Object.values(form.cart);
+  const all = S.products.concat(chosen.filter(c => !S.products.some(p => p.name === c.name && p.price === c.price)));
+  const rows = all.filter(p => norm(p.name).includes(q)).sort((x, y) => (key(y) in form.cart) - (key(x) in form.cart)).slice(0, 40).map(p => {
+    const n = form.cart[key(p)] ? form.cart[key(p)].qty : 0;
+    return '<div class="row"><div class="grow"><b>' + esc(p.name) + "</b><small>" + som(p.price) + '</small></div><div class="step"><button data-act="cart" data-d="-1" data-name="' + esc(p.name) + '" data-price="' + p.price + '" aria-label="Kamaytirish">−</button><span>' + n +
+      '</span><button data-act="cart" data-d="1" data-name="' + esc(p.name) + '" data-price="' + p.price + '" aria-label="Ko\'paytirish">+</button></div></div>';
+  });
+  return group(rows, "Topilmadi. Narxini yozib qo'shing.") + (q && !all.some(p => norm(p.name) === q) ?
+    '<input class="field" id="oprice" type="number" inputmode="numeric" placeholder="«' + esc(form.q) + '» narxi"><button class="btn gray" data-act="cartnew">Yangi mahsulot qo\'shish</button>' : "");
+}
+const key = p => p.name + "|" + p.price;
+
+function orderFoot() {
+  const cart = Object.values(form.cart), many = form.pcs.length > 1, times = many && form.separate ? form.pcs.length : 1;
+  const sum = cart.reduce((s, c) => s + c.price * c.qty, 0);
+  return (many ? '<div class="seg"><button class="' + (form.separate ? "" : "on") + '" data-act="sep" data-v="0">Bitta umumiy hisob</button><button class="' + (form.separate ? "on" : "") + '" data-act="sep" data-v="1">Har biriga alohida</button></div>' : "") +
+    '<div class="label">' + (form.pcs.length ? "PC " + form.pcs.join(", ") : "Kompyuter tanlanmagan") + (times > 1 ? " • har biriga " + som(sum) : "") + "</div>" +
+    (cart.length ? "<small>" + cart.map(c => esc(c.name) + " × " + c.qty).join(", ") + "</small>" : "") +
+    '<button class="btn green" data-act="saveorder">Yozib qo\'yish: ' + som(sum * times) + "</button>";
+}
+
+function openOrder(pcs, name) {
+  form = { pcs, name: name || "", q: "", cart: {}, separate: false };
+  open({ type: "order" });
+}
+
 function ask(text, yes, fn) {
   ask.fn = fn;
   $("ask").innerHTML = '<div class="shade"><div class="sheet"><div class="body"><p style="text-align:center;margin:20px 0 10px">' + esc(text) + '</p><button class="btn" data-act="yes">' + esc(yes) + '</button><button class="btn gray" data-act="no">Bekor qilish</button></div></div></div>';
@@ -312,21 +403,54 @@ async function onBill(action, args) { const r = await call(action, args); draw()
 const actions = {
   tab(d) { tab = d.v; form = {}; if (tab === "report") loadReport(); else render(); window.scrollTo(0, 0); },
   close() { close(); if (tab === "report") loadReport(); },
-  new() { form = { console: Object.keys(S.prices)[0], time: "0" }; open({ type: "new" }); },
-  pick(d, el) { form[d.k] = d.v; el.parentNode.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === el)); },
+  freeseat(d) { form = { console: d.c, seat: d.n, time: "0" }; open({ type: "new" }); },
+  useseat(d, el) { form.seat = d.n; $("seat").value = d.n; el.parentNode.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === el)); },
+  pc(d) { const b = pcBill(+d.n); if (b) open({ type: "bill", bill: b }); else openOrder([+d.n]); },
+  order() { openOrder([], $("seat") ? $("seat").value.trim() : ""); },
+  pickpc(d, el) {
+    const n = +d.n, i = form.pcs.indexOf(n);
+    if (i < 0) form.pcs.push(n); else form.pcs.splice(i, 1);
+    form.pcs.sort((a, b) => a - b);
+    el.className = "cell" + (i < 0 ? " sel" : pcBill(n) ? " busy" : "");
+    $("ofoot").innerHTML = orderFoot();
+  },
+  cart(d) {
+    const item = { name: d.name, price: +d.price }, k = key(item), qty = (form.cart[k] ? form.cart[k].qty : 0) + +d.d;
+    if (qty > 0) form.cart[k] = Object.assign(item, { qty: Math.min(qty, 100) }); else delete form.cart[k];
+    $("olist").innerHTML = orderList(); $("ofoot").innerHTML = orderFoot();
+  },
+  cartnew() {
+    const name = form.q.trim().slice(0, 40), price = parseInt($("oprice").value, 10);
+    if (!(price > 0)) return toast("Narxini yozing");
+    const item = { name, price };
+    form.cart[key(item)] = Object.assign(item, { qty: 1 });
+    form.q = ""; $("osearch").value = "";
+    $("olist").innerHTML = orderList(); $("ofoot").innerHTML = orderFoot();
+  },
+  sep(d) { form.separate = d.v === "1"; $("ofoot").innerHTML = orderFoot(); },
+  async saveorder() {
+    const items = Object.values(form.cart);
+    if (!form.pcs.length && !form.name.trim()) return toast("Kompyuter tanlang yoki ism yozing");
+    if (!items.length) return toast("Mahsulot tanlang");
+    const r = await call("order", { pcs: form.pcs, name: form.name.trim(), items, separate: form.separate });
+    if (!r) return;
+    if (r.bill) open({ type: "bill", bill: r.bill }); else close();
+    render();
+  },
+  async saveseats() {
+    const counts = {};
+    Object.keys(S.prices).forEach(c => counts[c] = parseInt($("seats" + c).value, 10) || 0);
+    if (await call("set_seats", counts)) render();
+  },
+  new() { form = { console: Object.keys(S.prices)[0], time: "0", seat: "" }; open({ type: "new" }); },
+  pick(d, el) { form[d.k] = d.v; el.parentNode.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === el)); if ($("free")) { form.seat = $("seat").value; $("free").innerHTML = freeSeats(); } },
   chip(d, el) { form.time = d.v; el.parentNode.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === el)); $("mins").hidden = d.v !== "x"; },
   async start() {
-    const seat = $("seat").value.trim(), mins = form.time === "x" ? parseInt($("mins").value, 10) : +form.time;
+    const seat = $("seat").value.trim() || (S.seats[form.console] === 1 ? form.console : ""), mins = form.time === "x" ? parseInt($("mins").value, 10) : +form.time;
     if (!seat) return toast("Joy yoki ismni yozing");
     if (form.time === "x" && !(mins >= 1 && mins <= 1440)) return toast("Daqiqani to'g'ri yozing");
     const r = await call("open", { console: form.console, seat, minutes: mins || null, start: $("start").value });
     if (r) { close(); tab = "hall"; render(); }
-  },
-  async tabonly() {
-    const seat = $("seat").value.trim();
-    if (!seat) return toast("Joy yoki ismni yozing");
-    const r = await call("tab", { seat });
-    if (r) { open({ type: "bill", bill: r.bill }); actions.addsheet(); render(); }
   },
   async bill(d) {
     let b = S.bills.find(x => x.id === +d.id);
@@ -390,6 +514,8 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("input", e => {
   if (e.target.id === "search") { form.q = e.target.value; $("found").innerHTML = found(); }
+  if (e.target.id === "oname") form.name = e.target.value;
+  if (e.target.id === "osearch") { form.q = e.target.value; $("olist").innerHTML = orderList(); }
   if (e.target.id === "psearch") { form.ps = e.target.value; $("plist").innerHTML = productList(); }
 });
 
@@ -408,7 +534,7 @@ setInterval(async () => {
     if (!r.ok || busy || typing()) return;
     apply(r);
   } catch (e) { return; }
-  if (tab === "hall" || tab === "debts") render();
+  if (tab === "map" || tab === "hall" || tab === "debts") render();
   if (sheet && (sheet.type === "bill")) draw();
 }, 15000);
 
@@ -418,14 +544,15 @@ const D = (() => {
   const item = (id, name, price, qty) => ({ id, name, price, qty, paid_qty: 0 });
   const bill = (id, seat, console, ago, minutes, items, pays) => ({ id, seat, console, rate: prices[console] || 0, start_ts: console ? t - ago * 60 : null, end_ts: null, minutes, prev_cost: 0, history: "", booked: null, admin: "Ali", created: t - ago * 60, items, pays });
   return {
-    seq: 100, prices,
+    seq: 100, prices, seats: { PS3: 1, PS4: 1, PS5: 1 },
     bills: [
-      bill(1, "3-joy", "PS4", 47, null, [item(11, "Cola 0.5", 9000, 2)], []),
-      bill(2, "Sardor", "PS5", 41, 60, [], [{ kind: "vaqt", amount: 40000 }]),
-      bill(3, "5-joy", "PS3", 28, 30, [item(12, "Pringles 40g", 16000, 1)], []),
-      bill(4, "Jasur", null, 90, null, [item(13, "Aloe", 11000, 3), item(14, "Maltesers", 15000, 1)], [])
+      bill(1, "3", "PS4", 47, null, [item(11, "Cola 0.5", 9000, 2)], []),
+      bill(2, "1", "PS5", 41, 60, [], [{ kind: "vaqt", amount: 40000 }]),
+      Object.assign(bill(3, "PC 3", null, 28, null, [item(12, "Pringles 40g", 16000, 1)], []), { pcs: "3" }),
+      bill(4, "Jasur", null, 90, null, [item(13, "Aloe", 11000, 3), item(14, "Maltesers", 15000, 1)], []),
+      Object.assign(bill(5, "PC 14, 15", null, 20, null, [item(15, "Cola 0.5", 9000, 2), item(16, "18+", 12000, 1)], []), { pcs: "14,15" })
     ],
-    products: [["Cola 0.5", 9000], ["Cola 0.25", 6000], ["Aloe", 11000], ["Moxito", 15000], ["Pringles 40g", 16000], ["Pringles 165g", 42000], ["Popcorn", 22000], ["Maltesers", 15000], ["M&M's", 13000], ["Pulpy", 14000], ["Coffee", 6000]].map((p, i) => ({ id: i + 1, name: p[0], price: p[1] })),
+    products: [["Cola 0.5", 9000], ["Cola 0.25", 6000], ["Aloe", 11000], ["Moxito", 15000], ["Pringles 40g", 16000], ["Pringles 165g", 42000], ["Popcorn", 22000], ["Maltesers", 15000], ["M&M's", 13000], ["Pulpy", 14000], ["Coffee", 6000], ["Lays", 14000], ["18+", 12000]].map((p, i) => ({ id: i + 1, name: p[0], price: p[1] })),
     admins: [{ id: 123456789, name: "Ali" }]
   };
 })();
@@ -452,9 +579,25 @@ function demo(action, a) {
   const fail = error => ({ ok: false, error });
   const busySeat = (c, seat, id) => D.bills.some(x => x.id !== id && x.console === c && !x.end_ts && x.seat.toLowerCase() === seat.toLowerCase());
   const fresh = (seat, c, start, minutes) => { const n = { id: ++D.seq, seat, console: c, rate: D.prices[c] || 0, start_ts: c ? start : null, end_ts: null, minutes, prev_cost: 0, history: "", booked: null, admin: "Siz", created: t, items: [], pays: [] }; D.bills.push(n); return n; };
-  if (action === "open") {
+  if (action === "order") {
+    const groups = a.separate && a.pcs.length > 1 ? a.pcs.map(n => [n]) : [a.pcs], made = [];
+    groups.forEach(g => {
+      const k = g.join(",");
+      let x = !a.name && k ? D.bills.find(y => y.pcs === k && dview(y).debt > 0) : null;
+      if (!x) {
+        const label = g.length ? "PC " + g.join(", ") + (g.every(n => n >= 31) ? " VIP" : "") : "";
+        x = fresh([a.name, label].filter(Boolean).join(" • "), null, null, null);
+        x.pcs = k;
+      }
+      a.items.forEach(i => { const same = x.items.find(y => y.name === i.name && y.price === i.price); if (same) same.qty += i.qty; else x.items.push({ id: ++D.seq, name: i.name, price: i.price, qty: i.qty, paid_qty: 0 }); });
+      made.push(x);
+    });
+    b = made.length === 1 ? made[0] : null; msg = "Yozib qo'yildi";
+  } else if (action === "set_seats") { D.seats = a; msg = "Saqlandi"; }
+  else if (action === "open") {
     let start = t;
     if (a.start) { const [h, m] = a.start.split(":").map(Number); const d = new Date((t + 18000) * 1000); d.setUTCHours(h, m, 0, 0); start = d / 1000 - 18000; if (start > t) start -= 86400; if (t - start > 43200) return fail("Kirgan vaqti noto'g'ri"); }
+    if (D.bills.some(x => x.console === a.console && !x.end_ts)) return fail(a.console + " band");
     if (busySeat(a.console, a.seat, 0)) return fail("Bu joyda vaqt allaqachon ochiq");
     b = fresh(a.seat, a.console, start, a.minutes); msg = "Vaqt ochildi";
   } else if (action === "tab") b = fresh(a.seat, null, null, null);
@@ -464,6 +607,7 @@ function demo(action, a) {
   } else if (action === "extend") b.minutes += a.add;
   else if (action === "move") {
     const seat = a.seat || b.seat;
+    if (a.console !== b.console && D.bills.some(x => x.console === a.console && !x.end_ts)) return fail(a.console + " band");
     if (busySeat(a.console, seat, b.id)) return fail("Bu joy band");
     if (a.console === b.console && seat === b.seat) return fail("Joy o'zgarmadi");
     let used = Math.max(0, Math.floor((t - b.start_ts) / 60)), rest = null;
@@ -501,7 +645,7 @@ function demo(action, a) {
       bills: all.map(x => ({ id: x.id, seat: x.seat, console: x.console, total: x.total, admin: x.admin, when: hm(x.created), status: x.running ? "o'ynayapti" : x.debt > 0 ? "qarz" : "to'langan" })) };
   }
   const open = D.bills.map(dview).filter(x => x.running || x.debt !== 0);
-  return { ok: true, msg, report, bill: b ? dview(b) : null, state: { now: t, me: { name: "Siz", owner: true }, prices: D.prices, bills: open, products: D.products, admins: D.admins } };
+  return { ok: true, msg, report, bill: b ? dview(b) : null, state: { now: t, me: { name: "Siz", owner: true }, prices: D.prices, seats: D.seats, pc: { count: 42, vip: 31 }, bills: open, products: D.products, admins: D.admins } };
 }
 
 (async () => {
